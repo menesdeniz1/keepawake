@@ -1,19 +1,41 @@
 # KeepAwake
 
-A small Windows, Linux/X11 and macOS system-tray utility for configurable idle and
-power-management behavior. Includes platform-specific backends, scheduling,
-an updater, and the UpNow break tracker. Native Wayland support is limited; see the platform notes below.
+A small system-tray utility for Windows and Linux/X11 that controls idle and
+power-management behavior on a schedule, with a work/break timer (UpNow) and a
+self-updater. The current release is v1.3.2, shipped as a Windows installer.
+A macOS backend exists in the code but has not been run on a Mac: CI has no
+macOS runner, the macOS tests skip on other systems, and there is no macOS
+package. Native Wayland support is limited; see the platform notes below.
 
 ## Engineering overview
 
-Configure when the utility should prevent sleep or generate a small mouse movement after an idle threshold. Scheduling supports selected weekdays, overnight time ranges and temporary pauses.
+You configure when the utility prevents sleep or generates a 1 px mouse movement after an idle threshold. Schedules support selected weekdays, overnight time ranges and temporary pauses.
 
-- **Shared core:** configuration, scheduling, break tracking and version comparison are separated from operating-system integration.
-- **Native backends:** Windows uses native idle/input/power APIs; Linux uses X11 and `systemd-inhibit`; macOS uses Quartz (ApplicationServices) and `caffeinate`.
-- **Desktop delivery:** tray controls, single-instance behavior, Windows installer and an update flow with SHA-256 verification.
-- **Tests:** core tests run without a desktop; X11 integration tests require a display. A skipped platform test is not a verified platform result.
+- **Shared core:** [core.py](core.py) holds configuration with validation, scheduling, version comparison and the `BreakTracker` state machine (disabled, working, on break, break violation, paused). It has no Qt or OS imports, so it runs in tests without a desktop.
+- **Native backends:** [backend_windows.py](backend_windows.py) calls `GetLastInputInfo`, `SendInput` and `SetThreadExecutionState`; [backend_linux.py](backend_linux.py) uses python-xlib (MIT-SCREEN-SAVER, XTest) and `systemd-inhibit`; [backend_macos.py](backend_macos.py) calls Quartz through ctypes and runs `caffeinate` (untested on macOS). [app.py](app.py) picks the backend from `sys.platform`.
+- **Desktop app:** [app.py](app.py) contains the PySide6 tray controller, settings window, break dialogs and the floating timer, plus single-instance handling over a local socket.
+- **Self-updater:** [updater.py](updater.py) reads `latest.json`, accepts installer URLs only under this repo's GitHub release path, caps the download size, verifies SHA-256 and then runs the Inno Setup installer silently.
+- **Release pipeline:** pushing a `vX.Y.Z` tag runs [.github/workflows/release.yml](.github/workflows/release.yml) on Windows. It builds the exe with PyInstaller and the installer with Inno Setup ([build.ps1](build.ps1), [installer.iss](installer.iss)), publishes a GitHub Release, and commits the new hash to `latest.json` on `main`.
 
-Start with [core.py](core.py), [Windows integration](backend_windows.py), [Linux integration](backend_linux.py), [macOS integration](backend_macos.py) or [tests](tests/). The detailed Turkish manual below covers setup, packaging and updates. This is an inactive portfolio project; historical version notes remain available as development history.
+## Tech stack
+
+Python 3.11+, PySide6 (Qt), ctypes for Win32 and Quartz, python-xlib, PyInstaller, Inno Setup, pytest, GitHub Actions.
+
+## Run and test
+
+```bash
+pip install -r requirements-dev.txt
+python app.py                 # add --background to start in the tray
+xvfb-run -a pytest tests/ -v  # what CI runs on ubuntu-latest
+```
+
+Without a display, run `pytest tests/` alone: the X11 tests skip. The Qt tests need the system `libEGL` library. The macOS tests skip on every system except macOS, so a green run says nothing about macOS. Build the Windows installer with `.\build.ps1` (details in the Turkish manual below).
+
+## Authorship
+
+Mücahid Enes Deniz owns the project. He built it by directing AI coding agents: the commits from August 2026 (Linux backend, updater, tests, CI) carry the author `Claude`, and the design specs and implementation plans for the UpNow feature are in [docs/superpowers/](docs/superpowers/). Licence: all rights reserved, see [LICENSE](LICENSE).
+
+The detailed Turkish manual below covers setup, packaging and updates. This is an inactive portfolio project; the version notes below are development history.
 
 ## Türkçe kullanım ve geliştirme kılavuzu
 
@@ -34,7 +56,7 @@ Platform seçimi `app.py`'de `sys.platform`'a göre otomatik yapılır
 (`backend_windows.py` / `backend_linux.py` / `backend_macos.py`); ortak/platform bağımsız mantık
 (`AppConfig`, zamanlama, sürüm karşılaştırma, `BreakTracker`) `core.py`'de yaşar.
 
-**macOS desteği:** Idle algılama ve fare nudge işlemleri `ApplicationServices` / Quartz API'si üzerinden ctypes ile native olarak yürütülür. Sistem ve ekran uykusunu engelleme `caffeinate -di` alt süreciyle sağlanır. Otomatik başlatma `~/Library/LaunchAgents/` altına `.plist` yazılarak `launchctl` ile entegre edilir.
+**macOS desteği (Mac üzerinde test edilmedi):** Idle algılama ve fare nudge işlemleri `ApplicationServices` / Quartz API'si üzerinden ctypes ile native olarak yürütülür. Sistem ve ekran uykusunu engelleme `caffeinate -di` alt süreciyle sağlanır. Otomatik başlatma `~/Library/LaunchAgents/` altına `.plist` yazılarak `launchctl` ile entegre edilir.
 
 **Linux kısıtları:** idle algılama ve mouse nudge yalnızca X11'de (XWayland
 dahil) çalışır — native Wayland oturumunda sessizce devre dışı kalır, hata
@@ -265,10 +287,10 @@ Eski v1.1 config dosyaları geriye dönük uyumludur; yeni cooldown alanları yo
 - Eski v1.2 config dosyaları geriye dönük uyumludur; yeni `auto_check_updates`
   alanı yoksa otomatik olarak `true` varsayılanı kullanılır.
 
-## v1.4 - UpNow Mola Takipçisi ve macOS Desteği
+## v1.3.1 - UpNow Mola Takipçisi ve macOS backend'i
 
 - **UpNow Mola Takipçisi:** Masa başı kesintisiz çalışmayı önlemek için 50 dk çalışma / 10 dk mola döngüsü, mola sırasında fare nudge engelleme, hareket algılandığında zorlayıcı pencere veya bildirim uyarıları ve tray menüsü/ayarlar entegrasyonu eklendi.
-- **macOS Desteği:** `ApplicationServices` / Quartz (CoreGraphics) ile native idle algılama ve fare nudge, `caffeinate` ile uyku yönetimi ve LaunchAgents plist ile otomatik başlatma desteği sağlandı (`backend_macos.py`).
+- **macOS Desteği:** `ApplicationServices` / Quartz (CoreGraphics) ile native idle algılama ve fare nudge, `caffeinate` ile uyku yönetimi ve LaunchAgents plist ile otomatik başlatma kodu eklendi (`backend_macos.py`). Bu backend bir Mac üzerinde çalıştırılmadı: CI'da macOS yok ve macOS testleri başka sistemlerde atlanır.
 - **Geriye Dönük Uyumluluk:** Eski config dosyaları UpNow kapalı olacak şekilde sorunsuz yüklenir.
 
 ## Otomatik güncelleme
@@ -282,7 +304,7 @@ kendini günceller.
    kontrol et" açıksa, `raw.githubusercontent.com/menesdeniz1/keepawake/main/latest.json`
    dosyasını okur. Tray menüsündeki **"Güncellemeleri Kontrol Et"** ile elle de
    tetiklenebilir.
-2. Manifestteki `version`, uygulamanın kendi sürümünden (`VERSION`) daha
+2. Manifestteki `version`, uygulamanın kendi sürümünden (`core.py` içindeki `APP_VERSION`) daha
    yeniyse ve `url` + `sha256` alanları doluysa, kullanıcıya bir onay
    penceresi gösterilir.
 3. Onaylanırsa installer indirilir, **SHA256 doğrulanır** (uyuşmuyorsa
@@ -297,17 +319,12 @@ doğrulanmamış bir exe çalıştırmasını engeller.
 
 ### Yeni sürüm yayınlama süreci
 
-1. `VERSION` dosyasını ve `installer.iss` içindeki `MyAppVersion` /
-   `OutputBaseFilename` değerlerini yeni sürüme güncelle.
-2. Windows'ta `.\build.ps1` çalıştırıp `output\KeepAwakeSetup-vX.Y.Z.exe`
-   dosyasını üret.
-3. GitHub'da bu commit için bir **Release** oluştur, `KeepAwakeSetup-vX.Y.Z.exe`
-   dosyasını release asset olarak yükle, indirme linkini kopyala.
-4. Dosyanın SHA256'sını hesapla (PowerShell: `Get-FileHash
-   output\KeepAwakeSetup-vX.Y.Z.exe -Algorithm SHA256`).
-5. Repo kökündeki `latest.json`'ı güncelle (`version`, `url`, `sha256`, `notes`)
-   ve `main`'e push et.
+1. `core.py` içindeki `APP_VERSION` ile `installer.iss` içindeki `MyAppVersion` /
+   `OutputBaseFilename` değerlerini yeni sürüme güncelle ve `main`'e push et.
+2. `vX.Y.Z` etiketini oluşturup push et.
+3. `.github/workflows/release.yml` Windows üzerinde `build.ps1`'i çalıştırır,
+   installer'ın SHA256'sını hesaplar, GitHub Release'i oluşturur ve
+   `latest.json`'ı (`version`, `url`, `sha256`, `notes`) `main`'e commit eder.
 
-Adım 5'ten önce eski sürümler hâlâ eski manifesti görür; `latest.json` push
-edilene kadar hiçbir istemci yeni sürümü fark etmez, yani release'i
-yayınlamakla istemcilere duyurmak birbirinden ayrı, kontrollü adımlardır.
+`latest.json` güncellenene kadar istemciler eski manifesti görür; release'i
+yayınlamak ile istemcilere duyurmak ayrı adımlardır.
