@@ -2,6 +2,11 @@
 
 A system-tray utility that keeps your computer from sleeping during the hours you choose, with an optional work/break timer (UpNow). Windows has an installer and in-app updates; Linux (X11) runs from source. The interface and installer are in Turkish. Built with Python and PySide6 (Qt), and packaged for Windows with PyInstaller and Inno Setup.
 
+<p>
+  <img src="docs/images/schedule.png" width="400" alt="KeepAwake settings: weekly schedule, idle threshold and power options">
+  <img src="docs/images/upnow.png" width="400" alt="UpNow settings: work and break durations and reminder style">
+</p>
+
 ## Features
 
 - **Weekly schedule:** selected weekdays, start and end time, overnight ranges such as 22:00 to 02:00.
